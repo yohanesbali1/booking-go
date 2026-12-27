@@ -68,12 +68,20 @@ func (h *TransactionHandler) MyInvoiceDetail(c *gin.Context) {
 	if !ok {
 		return
 	}
-	inv, err := h.Service.GetInvoiceByIDForUser(c.Request.Context(), middleware.UserID(c), id)
+	inv, items, err := h.Service.GetInvoiceByIDForUser(c.Request.Context(), middleware.UserID(c), id)
 	if err != nil {
 		handleAppError(c, err)
 		return
 	}
-	dto.Success(c, http.StatusOK, "ok", service.InvoiceToResource(inv))
+	out := service.InvoiceToResource(inv)
+	out.Items = make([]dto.InvoiceItemResource, 0, len(items))
+	for _, item := range items {
+		out.Items = append(out.Items, dto.InvoiceItemResource{
+			TicketID: item.TicketID, TicketName: item.TicketName,
+			Qty: item.Qty, UnitPrice: item.UnitPrice, Subtotal: item.Subtotal,
+		})
+	}
+	dto.Success(c, http.StatusOK, "ok", out)
 }
 
 func (h *TransactionHandler) AdminList(c *gin.Context) {

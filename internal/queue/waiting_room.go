@@ -104,8 +104,11 @@ func formatEstimatedWait(seconds int64) string {
 }
 
 func (q *WaitingRoom) redisErr(ctx context.Context, op string, err error) error {
+	if err == nil {
+		err = errors.New("unexpected Redis response")
+	}
 	slog.ErrorContext(ctx, "dragonfly operation failed", "op", op, "error", err)
-	return service.NewAppError(service.ErrUnavailable, "layanan antrean tidak tersedia")
+	return service.NewAppError(service.ErrUnavailable, "layanan antrean tidak tersedia: "+err.Error())
 }
 
 // Join membuat session baru, membersihkan sesi lama user, lalu menempatkan di active atau waiting.
@@ -171,9 +174,13 @@ func (q *WaitingRoom) Status(ctx context.Context, token string, userID int64) (d
 	if token == "" {
 		return dto.QueueAccessResource{}, service.NewAppError(service.ErrInvalidInput, "token wajib diisi")
 	}
+	sid, err := q.RDB.HGet(ctx, DataKey(token), "session_id").Result()
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return dto.QueueAccessResource{}, q.redisErr(ctx, "status.hget_session", err)
+	}
 	now := nowMs()
 	res, err := statusScript.Run(ctx, q.RDB,
-		[]string{DataKey(token), KeyActive, KeyWaiting},
+		[]string{DataKey(token), KeyActive, KeyWaiting, SessionKey(sid)},
 		strconv.FormatInt(userID, 10), now, q.EstimateSeconds,
 	).Slice()
 	if err != nil {
@@ -272,7 +279,11 @@ func (q *WaitingRoom) ReleaseSession(ctx context.Context, sessionID string, user
 	}
 	now := nowMs()
 	res, err := releaseScript.Run(ctx, q.RDB,
-		[]string{KeyActive, KeyWaiting, KeyCartExpiry, SessionKey(sessionID), UserKey(userID), CartKey(sessionID), CartItemsKey(sessionID)},
+		[]string{
+			KeyActive, KeyWaiting, KeyCartExpiry, SessionKey(sessionID),
+			UserKey(userID), CartKey(sessionID), CartItemsKey(sessionID),
+			DataKey(sess["queue_token"]), DataKey(sess["access_token"]),
+		},
 		sessionID, strconv.FormatInt(userID, 10), token, now, mode,
 	).Slice()
 	if err != nil {
@@ -288,6 +299,20 @@ func (q *WaitingRoom) ReleaseSession(ctx context.Context, sessionID string, user
 	}
 	slog.InfoContext(ctx, "session released", "session_id", sessionID, "user_id", userID, "mode", mode)
 	return true, nil
+}
+
+// DeleteToken menghapus data token tertentu dari storage Redis (vq:data:{token}).
+// Digunakan saat ingin membatalkan satu token tanpa harus melewati Leave session penuh.
+func (q *WaitingRoom) DeleteToken(ctx context.Context, token string) error {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return service.NewAppError(service.ErrInvalidInput, "token wajib diisi")
+	}
+	if err := q.RDB.Del(ctx, DataKey(token)).Err(); err != nil {
+		return q.redisErr(ctx, "delete_token", err)
+	}
+	slog.InfoContext(ctx, "token deleted from redis", "token", token)
+	return nil
 }
 
 func (q *WaitingRoom) Leave(ctx context.Context, token string, userID int64) error {
@@ -319,30 +344,55 @@ func (q *WaitingRoom) Leave(ctx context.Context, token string, userID int64) err
 // Promote memindahkan user waiting ke active selama slot tersedia.
 func (q *WaitingRoom) Promote(ctx context.Context) (int, error) {
 	promoted := 0
+	stale := 0
 	for {
+		sids, err := q.RDB.ZRange(ctx, KeyWaiting, 0, 0).Result()
+		if err != nil {
+			return promoted, q.redisErr(ctx, "promote.zrange", err)
+		}
+		if len(sids) == 0 {
+			return promoted, nil
+		}
+		sid := sids[0]
+		session, err := q.RDB.HGetAll(ctx, SessionKey(sid)).Result()
+		if err != nil {
+			return promoted, q.redisErr(ctx, "promote.hgetall", err)
+		}
 		atok, err := randomToken("acc_", 24)
 		if err != nil {
 			return promoted, err
 		}
-		res, err := promoteScript.Run(ctx, q.RDB,
-			[]string{KeyActive, KeyWaiting},
-			nowMs(), q.Lease.Milliseconds(), q.MaxActive, atok,
+		queueTokenKey := DataKey(session["queue_token"])
+		res, err := promoteOneScript.Run(ctx, q.RDB,
+			[]string{KeyActive, KeyWaiting, SessionKey(sid), DataKey(atok), queueTokenKey},
+			nowMs(), q.Lease.Milliseconds(), q.MaxActive, sid, atok,
 		).Slice()
 		if err != nil {
 			return promoted, q.redisErr(ctx, "promote.lua", err)
 		}
-		if len(res) == 0 || scriptInt(res[0]) != 1 {
-			return promoted, nil
+		if len(res) == 0 {
+			return promoted, q.redisErr(ctx, "promote.parse", nil)
 		}
-		vals, err := scriptValues(res)
-		if err != nil || len(vals) < 4 {
+		switch scriptInt(res[0]) {
+		case 0:
 			return promoted, nil
-		}
-		uid, _ := strconv.ParseInt(vals[2], 10, 64)
-		slog.InfoContext(ctx, "session promoted to active", "session_id", vals[1], "user_id", uid)
-		promoted++
-		if promoted > q.MaxActive {
-			return promoted, nil
+		case 1:
+			vals, err := scriptValues(res)
+			if err != nil || len(vals) < 4 {
+				return promoted, q.redisErr(ctx, "promote.parse", err)
+			}
+			uid, _ := strconv.ParseInt(vals[2], 10, 64)
+			slog.InfoContext(ctx, "session promoted to active", "session_id", vals[1], "user_id", uid)
+			promoted++
+			stale = 0
+			if promoted >= q.MaxActive {
+				return promoted, nil
+			}
+		default:
+			stale++
+			if stale >= 50 {
+				return promoted, nil
+			}
 		}
 	}
 }

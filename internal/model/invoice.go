@@ -6,7 +6,7 @@ type Invoice struct {
 	ID              int64      `gorm:"column:id;primaryKey"`
 	InvoiceNo       string     `gorm:"column:invoice_no"`
 	UserID          int64      `gorm:"column:user_id"`
-	TicketID        int64      `gorm:"column:ticket_id"`
+	TicketID        *int64     `gorm:"column:ticket_id"`
 	Amount          int64      `gorm:"column:amount"`
 	Status          string     `gorm:"column:status"`
 	CalledAt        *time.Time `gorm:"column:called_at"`

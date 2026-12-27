@@ -73,6 +73,20 @@ func (h *QueueHandler) Leave(c *gin.Context) {
 	dto.Success(c, http.StatusOK, "sesi diakhiri", gin.H{"status": "left"})
 }
 
+// DeleteToken menghapus satu token dari storage Redis (vq:data:{token}) berdasarkan token yang dikirim.
+func (h *QueueHandler) DeleteToken(c *gin.Context) {
+	var req dto.DeleteTokenRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		dto.BadRequest(c, "token wajib diisi", nil)
+		return
+	}
+	if err := h.Room.DeleteToken(c.Request.Context(), req.Token); err != nil {
+		handleAppError(c, err)
+		return
+	}
+	dto.Success(c, http.StatusOK, "token dihapus dari redis", gin.H{"status": "deleted", "token": req.Token})
+}
+
 func (h *QueueHandler) Validate(c *gin.Context) {
 	res, err := h.Room.Validate(c.Request.Context(), middleware.QueueTokenValue(c), middleware.UserID(c))
 	if err != nil {

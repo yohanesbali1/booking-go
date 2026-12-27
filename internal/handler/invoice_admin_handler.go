@@ -28,10 +28,7 @@ func (h *InvoiceAdminHandler) List(c *gin.Context) {
 	}
 	out := make([]dto.InvoiceResource, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, dto.InvoiceResource{
-			ID: r.ID, InvoiceNo: r.InvoiceNo, TicketID: r.TicketID,
-			Amount: r.Amount, Status: r.Status, IssuedAt: r.IssuedAt, CalledAt: r.CalledAt,
-		})
+		out = append(out, service.InvoiceToResource(r))
 	}
 	dto.Success(c, http.StatusOK, "ok", out)
 }
@@ -73,8 +70,5 @@ func (h *InvoiceAdminHandler) UpdateStatus(c *gin.Context) {
 		handleAppError(c, err)
 		return
 	}
-	dto.Success(c, http.StatusOK, "status invoice diperbarui", dto.InvoiceResource{
-		ID: inv.ID, InvoiceNo: inv.InvoiceNo, TicketID: inv.TicketID,
-		Amount: inv.Amount, Status: inv.Status, IssuedAt: inv.IssuedAt, CalledAt: inv.CalledAt,
-	})
+	dto.Success(c, http.StatusOK, "status invoice diperbarui", service.InvoiceToResource(inv))
 }

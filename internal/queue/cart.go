@@ -255,7 +255,7 @@ func (q *WaitingRoom) Order(ctx context.Context, sessionID string, userID int64,
 
 		var amount int64
 		invoice := model.Invoice{
-			InvoiceNo: fmt.Sprintf("INV-%s-TMP", now.Format("20060102")),
+			InvoiceNo: fmt.Sprintf("INV-%s-TMP-%s", now.Format("20060102"), sessionID),
 			UserID:    userID, Amount: 0, Status: "issued", Source: "cart_order",
 			IssuedAt: now, UpdatedAt: now,
 		}
@@ -311,6 +311,10 @@ func (q *WaitingRoom) Order(ctx context.Context, sessionID string, userID int64,
 		return nil
 	})
 	if err != nil {
+		var appErr *service.AppError
+		if !errors.As(err, &appErr) {
+			slog.ErrorContext(ctx, "order transaction failed", "session_id", sessionID, "user_id", userID, "error", err)
+		}
 		return dto.OrderResource{}, err
 	}
 	_ = q.RDB.Del(ctx, CartKey(sessionID), CartItemsKey(sessionID)).Err()

@@ -4,8 +4,14 @@ import "github.com/gin-gonic/gin"
 
 func RegisterTransactionRoutes(rg *gin.RouterGroup, deps Dependencies) {
 	rg.GET("/transactions", perm(deps.PermissionChecker, "booking:own"), deps.TransactionHandler.MyTransactions)
-	rg.GET("/invoices", perm(deps.PermissionChecker, "booking:own"), deps.TransactionHandler.MyInvoices)
-	rg.GET("/invoices/:id", perm(deps.PermissionChecker, "booking:own"), deps.TransactionHandler.MyInvoiceDetail)
+}
+
+func RegisterMyInvoiceRoutes(rg *gin.RouterGroup, deps Dependencies) {
+	invoices := rg.Group("/", perm(deps.PermissionChecker, "order:own"))
+	invoices.GET("/my/invoices", deps.TransactionHandler.MyInvoices)
+	invoices.GET("/my/invoices/:id", deps.TransactionHandler.MyInvoiceDetail)
+	invoices.GET("/invoices", deps.TransactionHandler.MyInvoices)
+	invoices.GET("/invoices/:id", deps.TransactionHandler.MyInvoiceDetail)
 }
 
 func RegisterAdminRoutes(rg *gin.RouterGroup, deps Dependencies) {

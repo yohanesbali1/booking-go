@@ -57,6 +57,7 @@ func New(deps Dependencies) *gin.Engine {
 	auth := api.Group("/", middleware.Auth(deps.JWTSecret))
 	RegisterUserRoutes(auth, deps)
 	RegisterAdminRoutes(auth, deps)
+	RegisterMyInvoiceRoutes(auth, deps)
 
 	customer := auth.Group("/", deps.QueueGuard)
 	RegisterTicketRoutes(customer, deps)

@@ -47,7 +47,7 @@ local d = {}
 for i=1,#raw,2 do d[raw[i]] = raw[i+1] end
 if tostring(d.user_id) ~= tostring(ARGV[1]) then return {0,'forbidden','','',0,0,0} end
 local sid = tostring(d.session_id)
-local sraw = redis.call('HGETALL', 'vq:session:' .. sid)
+local sraw = redis.call('HGETALL', KEYS[4])
 if #sraw == 0 then return {0,'invalid','','',0,0,0} end
 local s = {}
 for i=1,#sraw,2 do s[sraw[i]] = sraw[i+1] end
@@ -103,8 +103,8 @@ elseif mode == 'cart' then
   if not score or tonumber(score) > now then return {0,'active',''} end
 end
 
-if s.queue_token and s.queue_token ~= '' then redis.call('DEL', 'vq:data:' .. s.queue_token) end
-if s.access_token and s.access_token ~= '' then redis.call('DEL', 'vq:data:' .. s.access_token) end
+if s.queue_token and s.queue_token ~= '' then redis.call('DEL', KEYS[8]) end
+if s.access_token and s.access_token ~= '' then redis.call('DEL', KEYS[9]) end
 if redis.call('GET', KEYS[5]) == sid then redis.call('DEL', KEYS[5]) end
 redis.call('ZREM', KEYS[1], sid)
 redis.call('ZREM', KEYS[2], sid)
@@ -113,36 +113,35 @@ redis.call('DEL', KEYS[4], KEYS[6], KEYS[7])
 return {1, s.status, tostring(s.user_id)}
 `)
 
-	promoteScript = redis.NewScript(`
+	promoteOneScript = redis.NewScript(`
 local now, lease = tonumber(ARGV[1]), tonumber(ARGV[2])
-local maxActive, newAtok = tonumber(ARGV[3]), ARGV[4]
+local maxActive, sid, newAtok = tonumber(ARGV[3]), ARGV[4], ARGV[5]
 local validActive = redis.call('ZCOUNT', KEYS[1], '(' .. tostring(now), '+inf')
 if validActive >= maxActive then return {0} end
-for i=1,50 do
-  local item = redis.call('ZPOPMIN', KEYS[2], 1)
-  if #item == 0 then return {0} end
-  local sid = tostring(item[1])
-  local sraw = redis.call('HGETALL', 'vq:session:' .. sid)
-  if #sraw > 0 then
-    local s = {}
-    for j=1,#sraw,2 do s[sraw[j]] = sraw[j+1] end
-    if s.status == 'waiting' then
-      local exp = now + lease
-      redis.call('ZADD', KEYS[1], exp, sid)
-      redis.call('HSET', 'vq:session:' .. sid, 'status', 'allowed',
-        'access_token', newAtok, 'expires_at', exp)
-      redis.call('HSET', 'vq:data:' .. newAtok, 'kind', 'access', 'status', 'allowed',
-        'session_id', sid, 'user_id', tostring(s.user_id), 'created_at', now,
-        'expires_at', exp)
-      if s.queue_token and s.queue_token ~= '' then
-        redis.call('HSET', 'vq:data:' .. s.queue_token, 'status', 'promoted')
-      end
-      redis.call('SET', 'vq:user:' .. tostring(s.user_id), sid)
-      return {1, sid, tostring(s.user_id), newAtok}
-    end
-  end
+if not redis.call('ZSCORE', KEYS[2], sid) then return {2} end
+local sraw = redis.call('HGETALL', KEYS[3])
+if #sraw == 0 then
+  redis.call('ZREM', KEYS[2], sid)
+  return {2}
 end
-return {0}
+local s = {}
+for i=1,#sraw,2 do s[sraw[i]] = sraw[i+1] end
+if s.status ~= 'waiting' then
+  redis.call('ZREM', KEYS[2], sid)
+  return {2}
+end
+local exp = now + lease
+redis.call('ZREM', KEYS[2], sid)
+redis.call('ZADD', KEYS[1], exp, sid)
+redis.call('HSET', KEYS[3], 'status', 'allowed',
+  'access_token', newAtok, 'expires_at', exp)
+redis.call('HSET', KEYS[4], 'kind', 'access', 'status', 'allowed',
+  'session_id', sid, 'user_id', tostring(s.user_id), 'created_at', now,
+  'expires_at', exp)
+if s.queue_token and s.queue_token ~= '' then
+  redis.call('HSET', KEYS[5], 'status', 'promoted')
+end
+return {1, sid, tostring(s.user_id), newAtok}
 `)
 
 	cartCommitScript = redis.NewScript(`

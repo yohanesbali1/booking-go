@@ -8,6 +8,10 @@ type LeaveRequest struct {
 	Token string `json:"token" binding:"required"`
 }
 
+type DeleteTokenRequest struct {
+	Token string `json:"token" binding:"required"`
+}
+
 type QueueAccessResource struct {
 	Status               string `json:"status"`
 	SessionID            string `json:"session_id"`
