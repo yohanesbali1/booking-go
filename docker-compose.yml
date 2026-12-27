@@ -1,0 +1,57 @@
+# Postgres dipisah di docker-compose stack terpisah (akses via host port).
+services:
+  dragonfly:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+    command: ["--requirepass=${REDIS_PASSWORD:-redis-local-pass}"]
+    ulimits:
+      memlock: -1
+    ports:
+      - "6379:6379"
+
+  api:
+    build: .
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    environment:
+      APP_PORT: 8080
+      DATABASE_URL: ${DATABASE_URL:-postgres://demo:demo@host.docker.internal:5432/antrian?sslmode=disable}
+      REDIS_ADDR: dragonfly:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis-local-pass}
+      JWT_SECRET: ${JWT_SECRET:-ganti-secret-ini-untuk-demo-lokal}
+      QUEUE_MAX_WAITING: ${QUEUE_MAX_WAITING:-10}
+      QUEUE_CALL_TTL_MINUTES: ${QUEUE_CALL_TTL_MINUTES:-5}
+      RBAC_CACHE_TTL_SECONDS: ${RBAC_CACHE_TTL_SECONDS:-300}
+      BOOKING_TOKEN_TTL_SECONDS: ${BOOKING_TOKEN_TTL_SECONDS:-300}
+      QUEUE_MAX_ACTIVE: ${QUEUE_MAX_ACTIVE:-100}
+      QUEUE_LEASE_SECONDS: ${QUEUE_LEASE_SECONDS:-60}
+      QUEUE_ESTIMATE_SECONDS_PER_USER: ${QUEUE_ESTIMATE_SECONDS_PER_USER:-300}
+      CART_TTL_MINUTES: ${CART_TTL_MINUTES:-10}
+      WORKER_INTERVAL_SECONDS: ${WORKER_INTERVAL_SECONDS:-2}
+      CART_EXPIRY_INTERVAL_SECONDS: ${CART_EXPIRY_INTERVAL_SECONDS:-5}
+      # Daily file logs (new file per day)
+      LOG_ENABLED: ${LOG_ENABLED:-true}
+      LOG_DIR: /app/logs
+      LOG_PREFIX: ${LOG_PREFIX:-antrian}
+      LOG_TO_STDOUT: ${LOG_TO_STDOUT:-true}
+      LOG_TIMEZONE: ${LOG_TIMEZONE:-Asia/Jakarta}
+      # OpenTelemetry (OTLP gRPC collector, e.g. otel/opentelemetry-collector:4317)
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-antrian-api}
+      OTEL_RESOURCE_ENV: ${OTEL_RESOURCE_ENV:-local}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-otel-collector:4317}
+      OTEL_EXPORTER_OTLP_INSECURE: ${OTEL_EXPORTER_OTLP_INSECURE:-true}
+    volumes:
+      - ./logs:/app/logs
+    depends_on:
+      dragonfly:
+        condition: service_started
+
+  # Optional: aktifkan dengan `docker compose --profile otel up`
+  otel-collector:
+    image: otel/opentelemetry-collector:latest
+    profiles: ["otel"]
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
+    ports:
+      - "4317:4317"

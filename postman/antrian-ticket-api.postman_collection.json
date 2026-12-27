@@ -1,0 +1,432 @@
+{
+  "info": {
+    "name": "Antrian Ticket API",
+    "_postman_id": "d9f4f2f0-7d6d-4ec2-9f4f-3d8f8f0a1001",
+    "description": "Collection untuk API antrian tiket. Flow booking baru: ambil booking token -> POST invoice (tanpa table booking, queue di Dragonfly).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:8080" },
+    { "key": "admin_token", "value": "" },
+    { "key": "customer_token", "value": "" },
+    { "key": "ticket_id", "value": "1" },
+    { "key": "invoice_id", "value": "1" },
+    { "key": "booking_token", "value": "" },
+    { "key": "user_id", "value": "2" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"newuser@example.com\",\n  \"password\": \"password123\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/register", "host": ["{{base_url}}"], "path": ["api", "register"] }
+          }
+        },
+        {
+          "name": "Login Admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "const token = json?.data?.token;",
+                  "if (token) { pm.collectionVariables.set('admin_token', token); pm.environment.set('admin_token', token); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"admin@example.com\",\n  \"password\": \"password\"\n}" },
+            "url": { "raw": "{{base_url}}/api/login", "host": ["{{base_url}}"], "path": ["api", "login"] }
+          }
+        },
+        {
+          "name": "Login Customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "const token = json?.data?.token;",
+                  "if (token) { pm.collectionVariables.set('customer_token', token); pm.environment.set('customer_token', token); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"customer@example.com\",\n  \"password\": \"password\"\n}" },
+            "url": { "raw": "{{base_url}}/api/login", "host": ["{{base_url}}"], "path": ["api", "login"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tickets (Customer)",
+      "item": [
+        {
+          "name": "List Ready Tickets",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/tickets?start_date=&end_date=&qty=&status=",
+              "host": ["{{base_url}}"],
+              "path": ["api", "tickets"],
+              "query": [
+                {"key":"start_date","value":""},
+                {"key":"end_date","value":""},
+                {"key":"qty","value":""},
+                {"key":"status","value":""}
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Ticket Detail",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": { "raw": "{{base_url}}/api/tickets/{{ticket_id}}", "host": ["{{base_url}}"], "path": ["api", "tickets", "{{ticket_id}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Invoice / Queue (Customer)",
+      "item": [
+        {
+          "name": "Issue Booking Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "const token = json?.data?.token;",
+                  "if (token) { pm.collectionVariables.set('booking_token', token); pm.environment.set('booking_token', token); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": { "raw": "{{base_url}}/api/tickets/{{ticket_id}}/booking-token", "host": ["{{base_url}}"], "path": ["api", "tickets", "{{ticket_id}}", "booking-token"] }
+          }
+        },
+        {
+          "name": "Create Invoice (Book Ticket)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "const id = json?.data?.invoice_id;",
+                  "if (id) { pm.collectionVariables.set('invoice_id', String(id)); pm.environment.set('invoice_id', String(id)); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customer_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Booking-Token", "value": "{{booking_token}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"booking_token\": \"{{booking_token}}\"\n}" },
+            "url": { "raw": "{{base_url}}/api/tickets/{{ticket_id}}/invoices", "host": ["{{base_url}}"], "path": ["api", "tickets", "{{ticket_id}}", "invoices"] }
+          }
+        },
+        {
+          "name": "My Queue (Invoices)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/my/queue?status=",
+              "host": ["{{base_url}}"],
+              "path": ["api", "my", "queue"],
+              "query": [{"key":"status","value":"","description":"waiting|waiting_list|called|done|cancelled|expired"}]
+            }
+          }
+        },
+        {
+          "name": "Cancel My Invoice/Queue",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": { "raw": "{{base_url}}/api/invoices/{{invoice_id}}/cancel", "host": ["{{base_url}}"], "path": ["api", "invoices", "{{invoice_id}}", "cancel"] }
+          }
+        },
+        {
+          "name": "My Invoices",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": { "raw": "{{base_url}}/api/invoices?limit=20&page=1", "host": ["{{base_url}}"], "path": ["api", "invoices"], "query":[{"key":"limit","value":"20"},{"key":"page","value":"1"}] }
+          }
+        },
+        {
+          "name": "My Invoice Detail",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": { "raw": "{{base_url}}/api/invoices/{{invoice_id}}", "host": ["{{base_url}}"], "path": ["api", "invoices", "{{invoice_id}}"] }
+          }
+        },
+        {
+          "name": "My Transactions",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": { "raw": "{{base_url}}/api/transactions?limit=20&page=1", "host": ["{{base_url}}"], "path": ["api", "transactions"], "query":[{"key":"limit","value":"20"},{"key":"page","value":"1"}] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Me (Customer/User)",
+      "item": [
+        {
+          "name": "Get My Profile",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": { "raw": "{{base_url}}/api/me", "host": ["{{base_url}}"], "path": ["api", "me"] }
+          }
+        },
+        {
+          "name": "Update My Profile",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customer_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Customer Updated\",\n  \"email\": \"customer@example.com\",\n  \"password\": \"\"\n}" },
+            "url": { "raw": "{{base_url}}/api/me", "host": ["{{base_url}}"], "path": ["api", "me"] }
+          }
+        },
+        {
+          "name": "Delete My Account (Soft Delete)",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+            "url": { "raw": "{{base_url}}/api/me", "host": ["{{base_url}}"], "path": ["api", "me"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin - Tickets CRUD",
+      "item": [
+        {
+          "name": "Create Ticket",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Konser A\",\n  \"qty\": 100,\n  \"price\": 50000,\n  \"start_date\": \"2026-01-01\",\n  \"end_date\": \"2026-12-31\",\n  \"status\": \"active\"\n}" },
+            "url": { "raw": "{{base_url}}/api/admin/tickets", "host": ["{{base_url}}"], "path": ["api", "admin", "tickets"] }
+          }
+        },
+        {
+          "name": "List Tickets (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }],
+            "url": { "raw": "{{base_url}}/api/admin/tickets?start_date=&end_date=&qty=&status=", "host": ["{{base_url}}"], "path": ["api", "admin", "tickets"], "query":[{"key":"start_date","value":""},{"key":"end_date","value":""},{"key":"qty","value":""},{"key":"status","value":""}] }
+          }
+        },
+        {
+          "name": "Get Ticket Detail (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }],
+            "url": { "raw": "{{base_url}}/api/admin/tickets/{{ticket_id}}", "host": ["{{base_url}}"], "path": ["api", "admin", "tickets", "{{ticket_id}}"] }
+          }
+        },
+        {
+          "name": "Update Ticket (PUT)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Konser A (Updated)\",\n  \"qty\": 120,\n  \"price\": 75000,\n  \"start_date\": \"2026-01-01\",\n  \"end_date\": \"2026-12-31\",\n  \"status\": \"active\"\n}" },
+            "url": { "raw": "{{base_url}}/api/admin/tickets/{{ticket_id}}", "host": ["{{base_url}}"], "path": ["api", "admin", "tickets", "{{ticket_id}}"] }
+          }
+        },
+        {
+          "name": "Update Ticket Status (PATCH)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"closed\"\n}" },
+            "url": { "raw": "{{base_url}}/api/admin/tickets/{{ticket_id}}/status", "host": ["{{base_url}}"], "path": ["api", "admin", "tickets", "{{ticket_id}}", "status"] }
+          }
+        },
+        {
+          "name": "Delete Ticket (Soft Delete)",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }],
+            "url": { "raw": "{{base_url}}/api/admin/tickets/{{ticket_id}}", "host": ["{{base_url}}"], "path": ["api", "admin", "tickets", "{{ticket_id}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin - Queue",
+      "item": [
+        {
+          "name": "Call Next Invoice/Queue",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "const id = json?.data?.invoice_id;",
+                  "if (id) { pm.collectionVariables.set('invoice_id', String(id)); pm.environment.set('invoice_id', String(id)); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }],
+            "url": { "raw": "{{base_url}}/api/admin/tickets/{{ticket_id}}/next", "host": ["{{base_url}}"], "path": ["api", "admin", "tickets", "{{ticket_id}}", "next"] }
+          }
+        },
+        {
+          "name": "Finish Invoice/Queue",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }],
+            "url": { "raw": "{{base_url}}/api/admin/invoices/{{invoice_id}}/done", "host": ["{{base_url}}"], "path": ["api", "admin", "invoices", "{{invoice_id}}", "done"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin - Users CRUD (Soft Delete)",
+      "item": [
+        {
+          "name": "List Users",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }],
+            "url": { "raw": "{{base_url}}/api/admin/users", "host": ["{{base_url}}"], "path": ["api", "admin", "users"] }
+          }
+        },
+        {
+          "name": "Create User",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"User Baru\",\n  \"email\": \"userbaru@example.com\",\n  \"password\": \"password123\",\n  \"role\": \"customer\"\n}" },
+            "url": { "raw": "{{base_url}}/api/admin/users", "host": ["{{base_url}}"], "path": ["api", "admin", "users"] }
+          }
+        },
+        {
+          "name": "Get User Detail",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }],
+            "url": { "raw": "{{base_url}}/api/admin/users/{{user_id}}", "host": ["{{base_url}}"], "path": ["api", "admin", "users", "{{user_id}}"] }
+          }
+        },
+        {
+          "name": "Update User",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"User Updated\",\n  \"email\": \"userbaru@example.com\",\n  \"password\": \"\",\n  \"role\": \"customer\"\n}" },
+            "url": { "raw": "{{base_url}}/api/admin/users/{{user_id}}", "host": ["{{base_url}}"], "path": ["api", "admin", "users", "{{user_id}}"] }
+          }
+        },
+        {
+          "name": "Set User Role",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"role\": \"admin\"\n}" },
+            "url": { "raw": "{{base_url}}/api/admin/users/{{user_id}}/role", "host": ["{{base_url}}"], "path": ["api", "admin", "users", "{{user_id}}", "role"] }
+          }
+        },
+        {
+          "name": "Delete User (Soft Delete)",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }],
+            "url": { "raw": "{{base_url}}/api/admin/users/{{user_id}}", "host": ["{{base_url}}"], "path": ["api", "admin", "users", "{{user_id}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin - Transactions Recap",
+      "item": [
+        {
+          "name": "List/Recap Transactions (All Users)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{admin_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/admin/transactions?user_id=&ticket_id=&status=&type=&date_from=&date_to=&limit=20&page=1",
+              "host": ["{{base_url}}"],
+              "path": ["api", "admin", "transactions"],
+              "query": [
+                {"key":"user_id","value":""},
+                {"key":"ticket_id","value":""},
+                {"key":"status","value":""},
+                {"key":"type","value":""},
+                {"key":"date_from","value":""},
+                {"key":"date_to","value":""},
+                {"key":"limit","value":"20"},
+                {"key":"page","value":"1"}
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

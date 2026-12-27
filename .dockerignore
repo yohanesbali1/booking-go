@@ -1,0 +1,19 @@
+# Jangan ikut masuk build context / image
+Dockerfile
+.dockerignore
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+bin/
+Makefile
+README.md
+REFACTOR_PLAN.md
+docker-compose.yml
+migrations/
+seeders/
+logs/
+*.log
+otel-collector-config.yaml
+*_test.go
