@@ -87,8 +87,7 @@ func (q *WaitingRoom) AddItem(ctx context.Context, sessionID string, userID int6
 		}).Create(&item).Error; err != nil {
 			return err
 		}
-		return q.createTx(tx, nil, userID, &ticketID, "CART_ITEM_RESERVED", "reserved", ticket.Price*int64(qty),
-			fmt.Sprintf("Stok tiket #%d dipesan %d di cart", ticketID, qty))
+		return nil
 	})
 	if err != nil {
 		return dto.CartResource{}, err
@@ -105,11 +104,6 @@ func (q *WaitingRoom) AddItem(ctx context.Context, sessionID string, userID int6
 		return dto.CartResource{}, q.redisErr(ctx, "cart_commit.lua", err)
 	}
 	return q.GetCart(ctx, sessionID, userID)
-}
-
-func (q *WaitingRoom) createTx(tx *gorm.DB, invoiceID *int64, userID int64, ticketID *int64, txType, status string, amount int64, note string) error {
-	rec := model.Transaction{InvoiceID: invoiceID, UserID: userID, TicketID: ticketID, Type: txType, Status: status, Amount: amount, Note: note, CreatedAt: time.Now()}
-	return tx.Create(&rec).Error
 }
 
 func (q *WaitingRoom) compensateItem(ctx context.Context, sessionID string, ticketID int64, qty int) {
@@ -189,10 +183,6 @@ func (q *WaitingRoom) RemoveItems(ctx context.Context, sessionID string, userID 
 				return err
 			}
 			if err := tx.Model(&model.CartItem{}).Where("id = ? AND status = ?", it.ID, "reserved").Update("status", "cancelled").Error; err != nil {
-				return err
-			}
-			tid := it.TicketID
-			if err := q.createTx(tx, nil, userID, &tid, "CART_ITEM_REMOVED", "cancelled", it.UnitPrice*int64(it.Qty), "Item dihapus dari cart; stok dikembalikan"); err != nil {
 				return err
 			}
 		}
@@ -276,10 +266,6 @@ func (q *WaitingRoom) Order(ctx context.Context, sessionID string, userID int64,
 			}).Error; err != nil {
 				return err
 			}
-			tid := it.TicketID
-			if err := q.createTx(tx, &invoice.ID, userID, &tid, "ORDER_CREATED_ITEM", "issued", subtotal, note); err != nil {
-				return err
-			}
 		}
 		if err := tx.Model(&model.Invoice{}).Where("id = ?", invoice.ID).
 			Updates(map[string]any{"invoice_no": invoiceNo, "amount": amount}).Error; err != nil {
@@ -317,14 +303,36 @@ func (q *WaitingRoom) Order(ctx context.Context, sessionID string, userID int64,
 		}
 		return dto.OrderResource{}, err
 	}
-	_ = q.RDB.Del(ctx, CartKey(sessionID), CartItemsKey(sessionID)).Err()
-	_ = q.RDB.ZRem(ctx, KeyCartExpiry, sessionID).Err()
+	released, releaseErr := q.ReleaseSession(ctx, sessionID, userID, accessToken, "leave")
+	if releaseErr != nil {
+		slog.ErrorContext(ctx, "order queue session cleanup failed", "session_id", sessionID, "invoice_id", out.InvoiceID, "error", releaseErr)
+		return dto.OrderResource{}, service.NewAppError(service.ErrUnavailable, "order berhasil dibuat, tetapi cart tidak berhasil dilepas")
+	}
+	if err := q.RDB.Del(ctx, DataKey(accessToken), CartKey(sessionID), CartItemsKey(sessionID)).Err(); err != nil {
+		slog.ErrorContext(ctx, "order Redis cleanup failed", "session_id", sessionID, "invoice_id", out.InvoiceID, "error", err)
+		return dto.OrderResource{}, service.NewAppError(service.ErrUnavailable, "order berhasil dibuat, tetapi cart Redis tidak berhasil dihapus")
+	}
+	if err := q.RDB.ZRem(ctx, KeyCartExpiry, sessionID).Err(); err != nil {
+		slog.ErrorContext(ctx, "order cart index cleanup failed", "session_id", sessionID, "invoice_id", out.InvoiceID, "error", err)
+		return dto.OrderResource{}, service.NewAppError(service.ErrUnavailable, "order berhasil dibuat, tetapi indeks cart tidak berhasil dihapus")
+	}
+	promoted, promoteErr := q.Promote(ctx)
+	if promoteErr != nil {
+		slog.ErrorContext(ctx, "order queue promotion failed", "session_id", sessionID, "invoice_id", out.InvoiceID, "error", promoteErr)
+		return dto.OrderResource{}, service.NewAppError(service.ErrUnavailable, "order berhasil dibuat, tetapi antrean tidak berhasil dipromosikan")
+	}
 	slog.InfoContext(ctx, "order created from cart", "invoice_id", out.InvoiceID, "session_id", sessionID, "user_id", userID, "amount", out.Amount)
+	if released || promoted > 0 {
+		slog.InfoContext(ctx, "order released waiting room capacity", "session_id", sessionID, "released", released, "promoted", promoted)
+	}
 	return out, nil
 }
 
 // releaseCartDB mengembalikan seluruh stok reserved milik satu session (idempoten).
-func (q *WaitingRoom) releaseCartDB(ctx context.Context, sessionID, txType, note string) error {
+func (q *WaitingRoom) releaseCartDB(ctx context.Context, sessionID, _ string, _ string) error {
+	if q.DB == nil {
+		return nil
+	}
 	return q.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var cart model.Cart
 		if err := tx.Where("session_id = ? AND status = ?", sessionID, "open").First(&cart).Error; err != nil {
@@ -342,10 +350,6 @@ func (q *WaitingRoom) releaseCartDB(ctx context.Context, sessionID, txType, note
 				return err
 			}
 			if err := tx.Model(&model.CartItem{}).Where("id = ? AND status = ?", it.ID, "reserved").Update("status", "expired").Error; err != nil {
-				return err
-			}
-			tid := it.TicketID
-			if err := q.createTx(tx, nil, cart.UserID, &tid, txType, "expired", it.UnitPrice*int64(it.Qty), note); err != nil {
 				return err
 			}
 		}

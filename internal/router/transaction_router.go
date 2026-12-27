@@ -3,7 +3,6 @@ package router
 import "github.com/gin-gonic/gin"
 
 func RegisterTransactionRoutes(rg *gin.RouterGroup, deps Dependencies) {
-	rg.GET("/transactions", perm(deps.PermissionChecker, "booking:own"), deps.TransactionHandler.MyTransactions)
 }
 
 func RegisterMyInvoiceRoutes(rg *gin.RouterGroup, deps Dependencies) {
@@ -50,5 +49,4 @@ func RegisterAdminInvoiceRoutes(admin *gin.RouterGroup, deps Dependencies) {
 	admin.GET("/invoices", perm(deps.PermissionChecker, "invoice:manage"), deps.InvoiceAdminHandler.List)
 	admin.GET("/invoices/:id", perm(deps.PermissionChecker, "invoice:manage"), deps.InvoiceAdminHandler.GetByID)
 	admin.PATCH("/invoices/:id/status", perm(deps.PermissionChecker, "invoice:manage"), deps.InvoiceAdminHandler.UpdateStatus)
-	admin.GET("/transactions", perm(deps.PermissionChecker, "transaction:read"), deps.TransactionHandler.AdminList)
 }

@@ -74,7 +74,7 @@ Postgres **tidak** ada di `docker-compose.yml` project ini (dipisah ke compose D
 ## Seeder
 | File | Isi |
 |---|---|
-| `000001_roles_permissions.sql` | roles (`admin`, `customer`), permissions (`ticket:manage`, `queue:manage`, `ticket:browse`, `booking:own`, `user:manage`, `transaction:read`), mapping role_permissions |
+| `000001_roles_permissions.sql` | roles (`admin`, `customer`) beserta permission untuk tiket, antrean, cart, order, invoice, role, dan user |
 | `000002_users.sql` | user demo admin & customer |
 | `000003_master_tickets.sql` | contoh master tiket |
 
@@ -91,11 +91,9 @@ Kredensial demo (lokal):
 | GET | /api/tickets/:id | ticket:browse | customer |
 | POST | /api/tickets/:id/booking-token | booking:own | customer |
 | POST | /api/tickets/:id/invoices | booking:own | customer |
-| GET | /api/my/queue?status= | booking:own | customer |
 | DELETE | /api/invoices/:id/cancel | booking:own | customer |
 | GET | /api/invoices | booking:own | customer |
 | GET | /api/invoices/:id | booking:own | customer |
-| GET | /api/transactions | booking:own | customer |
 | GET | /api/me | booking:own | customer |
 | PATCH | /api/me | booking:own | customer |
 | DELETE | /api/me (soft delete) | booking:own | customer |
@@ -113,7 +111,6 @@ Kredensial demo (lokal):
 | PATCH | /api/admin/users/:id | user:manage | admin |
 | DELETE | /api/admin/users/:id (soft delete) | user:manage | admin |
 | PATCH | /api/admin/users/:id/role | user:manage | admin |
-| GET | /api/admin/transactions | transaction:read | admin |
 
 Filter list tiket: `start_date`, `end_date`, `qty` (sisa minimal), `status`.
 Tiket "ready": status `active`, sisa > 0, dan hari ini (WIB) berada dalam periode.
@@ -143,7 +140,7 @@ Error:
 - Perubahan role berlaku penuh setelah user login ulang karena JWT lama masih menyimpan role sampai expired.
 - Flow booking baru: minta token Dragonfly/Redis sekali pakai via `POST /api/tickets/:id/booking-token`, lalu `POST /api/tickets/:id/invoices` (body/header `booking_token`). Sistem langsung membuat **invoice** dan antrean diproses via Dragonfly.
 - Antrian per session tiket: maksimal `QUEUE_MAX_WAITING` invoice `waiting` aktif (default 10). Jika penuh, invoice masuk `waiting_list` dan otomatis dipromosikan saat ada slot (cancel/expire/call next).
-- User bisa lihat `/api/invoices`, `/api/my/queue`, `/api/transactions`; admin bisa rekapan semua user lewat `/api/admin/transactions`.
+- User bisa melihat `/api/invoices` beserta detail invoice dan detail item; status disimpan pada invoice tetapi tidak disertakan pada payload detail.
 - Invoice yang sudah dipanggil (`called`) punya TTL `QUEUE_CALL_TTL_MINUTES` menit (default 5); jika lewat TTL otomatis jadi `expired`, stok dikembalikan aman (tidak bisa melebihi qty), dan waiting list dipromosikan.
 - Anti double-book/minus stok: token di-consume atomik, row tiket di-lock saat booking, update stok pakai guard `remaining > 0` / `LEAST(..., qty)`, transisi status bersyarat + transaksi DB, dan constraint DB (`remaining >=0 <=qty`, unique active invoice per user/ticket).
 - Ticketing admin: CRUD penuh (`POST/GET/PUT/PATCH/DELETE`), delete ticket bersifat soft delete.

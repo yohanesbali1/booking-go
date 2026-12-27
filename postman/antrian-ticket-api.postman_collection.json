@@ -608,7 +608,7 @@
                 "order"
               ]
             },
-            "description": "Mengonversi cart menjadi invoice dan invoice_items. Pastikan cart belum expired."
+            "description": "Mengonversi cart menjadi invoice dan invoice_items; sesi antrean dan access_token dihapus setelah order berhasil."
           },
           "event": [
             {
@@ -720,18 +720,7 @@
                 "value": "{{queue_token}}",
                 "type": "text"
               }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/my/queue",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "my",
-                "queue"
-              ]
-            }
+            ]
           }
         }
       ]
@@ -1589,35 +1578,6 @@
               }
             },
             "description": "Status yang didukung sesuai aturan bisnis: paid, done, cancelled, refunded."
-          }
-        }
-      ]
-    },
-    {
-      "name": "Admin - Transactions",
-      "item": [
-        {
-          "name": "List/Recap Transactions",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{admin_token}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/admin/transactions?user_id=&ticket_id=&status=&type=&date_from=&date_to=&limit=20&page=1",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "admin",
-                "transactions"
-              ]
-            }
           }
         }
       ]

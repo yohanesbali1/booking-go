@@ -75,15 +75,85 @@ func TestQueueTokenLifecycleAgainstRedis(t *testing.T) {
 		t.Fatal(err)
 	}
 	uid := strconv.FormatInt(userID, 10)
-	released, err := releaseScript.Run(ctx, rdb, []string{
-		KeyActive, KeyWaiting, KeyCartExpiry, SessionKey(joined.SessionID),
-		UserKey(userID), CartKey(joined.SessionID), CartItemsKey(joined.SessionID),
-		DataKey(session["queue_token"]), DataKey(session["access_token"]),
-	}, joined.SessionID, uid, "", nowMs(), "force").Slice()
+
+	// Simulate an expired access lease while cart data still exists. The
+	// endpoint-style Validate path must release the session and cart state.
+	if err := rdb.HSet(ctx, CartKey(joined.SessionID),
+		"session_id", joined.SessionID,
+		"user_id", uid,
+		"status", "open",
+	).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rdb.HSet(ctx, CartItemsKey(joined.SessionID), "1", "2").Err(); err != nil {
+		t.Fatal(err)
+	}
+	expiredAt := nowMs() - 1
+	if err := rdb.ZAdd(ctx, KeyActive, redis.Z{Score: float64(expiredAt), Member: joined.SessionID}).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rdb.ZAdd(ctx, KeyCartExpiry, redis.Z{Score: float64(expiredAt), Member: joined.SessionID}).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := room.Validate(ctx, session["access_token"], userID); err == nil {
+		t.Fatal("Validate succeeded for an expired access lease")
+	}
+	for _, key := range []string{
+		SessionKey(joined.SessionID),
+		DataKey(session["access_token"]),
+		DataKey(session["queue_token"]),
+		CartKey(joined.SessionID),
+		CartItemsKey(joined.SessionID),
+		UserKey(userID),
+	} {
+		exists, err := rdb.Exists(ctx, key).Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if exists != 0 {
+			t.Fatalf("key %q still exists after expired access cleanup", key)
+		}
+	}
+	if exists, err := rdb.ZScore(ctx, KeyActive, joined.SessionID).Result(); err == nil || exists != 0 {
+		t.Fatal("session still exists in active set after expired access cleanup")
+	}
+	if exists, err := rdb.ZScore(ctx, KeyCartExpiry, joined.SessionID).Result(); err == nil || exists != 0 {
+		t.Fatal("cart still exists in expiry set after expired access cleanup")
+	}
+
+	// Also simulate the access-token data key disappearing before an
+	// Order/cart request. The owned session fallback must still clean it.
+	joinedAgain, err := room.Join(ctx, userID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(released) == 0 || scriptInt(released[0]) != 1 {
-		t.Fatalf("release result = %v, want success", released)
+	if joinedAgain.Status != "allowed" {
+		t.Fatalf("second join status = %q, want allowed", joinedAgain.Status)
+	}
+	if err := rdb.HSet(ctx, CartKey(joinedAgain.SessionID),
+		"session_id", joinedAgain.SessionID,
+		"user_id", uid,
+		"status", "open",
+	).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rdb.Del(ctx, DataKey(joinedAgain.AccessToken)).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := room.Validate(ctx, joinedAgain.AccessToken, userID); err == nil {
+		t.Fatal("Validate succeeded after the owned access-token key disappeared")
+	}
+	for _, key := range []string{
+		SessionKey(joinedAgain.SessionID),
+		CartKey(joinedAgain.SessionID),
+		UserKey(userID),
+	} {
+		exists, err := rdb.Exists(ctx, key).Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if exists != 0 {
+			t.Fatalf("key %q still exists after missing-token cleanup", key)
+		}
 	}
 }

@@ -75,11 +75,7 @@ func (s *InvoiceAdminService) UpdateStatus(ctx context.Context, id int64, status
 		if err := tx.First(&inv, id).Error; err != nil {
 			return err
 		}
-		return tx.Create(&model.Transaction{
-			InvoiceID: &inv.ID, UserID: inv.UserID, TicketID: nil,
-			Type: "INVOICE_STATUS_" + status, Status: status, Amount: inv.Amount,
-			Note: "Status invoice diperbarui admin", CreatedAt: time.Now(),
-		}).Error
+		return nil
 	})
 	return inv, err
 }

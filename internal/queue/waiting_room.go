@@ -103,6 +103,24 @@ func formatEstimatedWait(seconds int64) string {
 	return fmt.Sprintf("%d hours %d minutes", h, rem)
 }
 
+// resolveOwnedSession finds a user's session only when the supplied token is
+// actually the queue/access token stored in that session. It avoids cleanup
+// when an unrelated or unknown token is used.
+func (q *WaitingRoom) resolveOwnedSession(ctx context.Context, token string, userID int64) (string, bool) {
+	sid, err := q.RDB.Get(ctx, UserKey(userID)).Result()
+	if err != nil || sid == "" {
+		return "", false
+	}
+	raw, err := q.RDB.HGetAll(ctx, SessionKey(sid)).Result()
+	if err != nil || raw["user_id"] != strconv.FormatInt(userID, 10) {
+		return "", false
+	}
+	if token == raw["queue_token"] || token == raw["access_token"] {
+		return sid, true
+	}
+	return "", false
+}
+
 func (q *WaitingRoom) redisErr(ctx context.Context, op string, err error) error {
 	if err == nil {
 		err = errors.New("unexpected Redis response")
@@ -178,6 +196,10 @@ func (q *WaitingRoom) Status(ctx context.Context, token string, userID int64) (d
 	if err != nil && !errors.Is(err, redis.Nil) {
 		return dto.QueueAccessResource{}, q.redisErr(ctx, "status.hget_session", err)
 	}
+	ownedFallback := false
+	if sid == "" {
+		sid, ownedFallback = q.resolveOwnedSession(ctx, token, userID)
+	}
 	now := nowMs()
 	res, err := statusScript.Run(ctx, q.RDB,
 		[]string{DataKey(token), KeyActive, KeyWaiting, SessionKey(sid)},
@@ -195,8 +217,18 @@ func (q *WaitingRoom) Status(ctx context.Context, token string, userID int64) (d
 		case "forbidden":
 			return dto.QueueAccessResource{}, service.NewAppError(service.ErrForbidden, "token bukan milik user ini")
 		case "expired":
+			if sid != "" {
+				if _, err := q.ReleaseSession(ctx, sid, userID, token, "lease"); err != nil {
+					return dto.QueueAccessResource{}, err
+				}
+			}
 			return dto.QueueAccessResource{}, service.NewAppError(service.ErrNotFound, "sesi sudah expired")
 		default:
+			if ownedFallback && sid != "" {
+				if _, err := q.ReleaseSession(ctx, sid, userID, token, "force"); err != nil {
+					return dto.QueueAccessResource{}, err
+				}
+			}
 			return dto.QueueAccessResource{}, service.NewAppError(service.ErrNotFound, "token tidak valid")
 		}
 	}
@@ -239,6 +271,11 @@ func (q *WaitingRoom) Heartbeat(ctx context.Context, userID int64, accessToken s
 	}
 	sid := raw["session_id"]
 	if sid == "" {
+		if fallbackSID, owned := q.resolveOwnedSession(ctx, accessToken, userID); owned {
+			if _, err := q.ReleaseSession(ctx, fallbackSID, userID, accessToken, "force"); err != nil {
+				return dto.HeartbeatResource{}, err
+			}
+		}
 		return dto.HeartbeatResource{}, service.NewAppError(service.ErrInvalidInput, "access_token tidak valid")
 	}
 	res, err := heartbeatScript.Run(ctx, q.RDB,
@@ -254,6 +291,11 @@ func (q *WaitingRoom) Heartbeat(ctx context.Context, userID int64, accessToken s
 	}
 	if scriptInt(vals[0]) != 1 {
 		if vals[1] == "expired" {
+			if sid := raw["session_id"]; sid != "" {
+				if _, err := q.ReleaseSession(ctx, sid, userID, accessToken, "lease"); err != nil {
+					return dto.HeartbeatResource{}, err
+				}
+			}
 			return dto.HeartbeatResource{}, service.NewAppError(service.ErrForbidden, "lease sudah habis, silakan join ulang")
 		}
 		return dto.HeartbeatResource{}, service.NewAppError(service.ErrForbidden, "access_token tidak sesuai")

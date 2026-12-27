@@ -50,7 +50,9 @@ func (h *InvoiceAdminHandler) GetByID(c *gin.Context) {
 			Qty: it.Qty, UnitPrice: it.UnitPrice, Subtotal: it.Subtotal,
 		})
 	}
-	dto.Success(c, http.StatusOK, "ok", gin.H{"invoice": inv, "items": its})
+	out := service.InvoiceToDetailResource(inv)
+	out.Items = its
+	dto.Success(c, http.StatusOK, "ok", out)
 }
 
 func (h *InvoiceAdminHandler) UpdateStatus(c *gin.Context) {

@@ -231,12 +231,10 @@ Perubahan lain:
 | DELETE | `/api/cart` | JWT + QueueToken | kosongkan cart + restore stok |
 | POST | `/api/order` | JWT + QueueToken | cart → invoice + `invoice_items` |
 | GET | `/api/my/invoices`, `/api/my/invoices/:id` | JWT + QueueToken | invoice milik user |
-| GET | `/api/my/queue` | JWT + QueueToken | status antrean & posisi |
 | GET/PATCH/DELETE | `/api/me` | JWT | profil sendiri (existing) |
 | CRUD | `/api/admin/users`, `/api/admin/roles`, `/api/admin/permissions` | JWT + `user:manage`/`role:manage` | CRUD user, role, permission |
 | CRUD | `/api/admin/tickets`, `PATCH /api/admin/tickets/:id/status` | JWT + `ticket:manage` | existing |
 | GET/PATCH | `/api/admin/invoices`, `/api/admin/invoices/:id/status` | JWT + `invoice:manage` | kelola & bayar/selesaikan invoice |
-| GET | `/api/admin/transactions` | JWT + `transaction:read` | existing |
 
 **Dihapus/dideprecate (Fase 2):** `/api/tickets/:id/booking-token`, `/api/tickets/:id/invoices`, `/api/admin/tickets/:id/next`, `/api/admin/invoices/:id/done`.
 
