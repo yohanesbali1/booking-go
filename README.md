@@ -1,151 +1,303 @@
 # Antrian Tiket API
 
-REST API antrian tiket dengan **Go**, **Gin**, **GORM**, **PostgreSQL**, dan **Dragonfly** (Redis-compatible).
+REST API untuk autentikasi, RBAC, master tiket, antrean virtual, cart, serta invoice yang dibangun dengan Go, Gin, GORM, PostgreSQL, dan Dragonfly/Redis.
 
-## Fitur utama
-- Auth JWT (register/login) + RBAC permission dari database (`roles`, `permissions`, `role_permissions`).
-- Permission check di-cache ke Redis (async refresh saat set role) agar tidak selalu query DB.
-- Master admin untuk set role user (`user:manage`).
-- Manajemen tiket (admin) dan booking tiket (customer).
-- Antrian booking menggunakan Dragonfly/Redis (LPOP atomik untuk `next`, wajib password).
-- Request validation (Gin binding + validasi bisnis).
-- Response JSON konsisten (envelope `success/message/data/errors`).
-- Migration SQL versi (`migrations/`) dan seeder SQL (`seeders/`).
+## Status fitur
+
+- [x] Autentikasi register dan login JWT
+- [x] RBAC role dan permission berbasis database
+- [x] Cache permission role dengan Dragonfly/Redis
+- [x] Profil user dan soft delete akun
+- [x] CRUD role, permission, dan pengaturan role user untuk admin
+- [x] CRUD master tiket dan perubahan status tiket
+- [x] Filter tiket aktif yang tersedia
+- [x] Waiting room global dengan join, status, heartbeat, dan leave
+- [x] Queue session token dengan validasi dan lease
+- [x] Cart dan reservation item menggunakan Redis
+- [x] Checkout cart menjadi invoice
+- [x] Daftar dan detail invoice milik user
+- [x] Daftar, detail, dan perubahan status invoice oleh admin
+- [x] Worker expiry untuk cart
+- [x] Migration SQL dan seeder SQL
+- [x] Logging JSON harian ke file dan stdout
+- [x] OpenTelemetry traces dan logs melalui OTLP gRPC
+- [x] Health check API dan Dragonfly
+- [x] Response JSON konsisten
+
+## Teknologi
+
+- Go dan Gin
+- GORM dan PostgreSQL
+- Dragonfly/Redis
+- JWT
+- golang-migrate
+- Docker Compose
+- OpenTelemetry OTLP
 
 ## Struktur proyek
+
 ```text
 .
 ├── cmd/api/main.go
 ├── internal/
-│   ├── config/        # load env
-│   ├── database/      # koneksi Postgres (GORM) & Redis
-│   ├── model/         # model GORM
-│   ├── dto/           # request/response resource
-│   ├── service/       # business logic + permission check
-│   ├── handler/       # HTTP handler (Gin)
-│   ├── middleware/    # auth JWT & permission
-│   ├── router/        # definisi route
-│   └── util/          # JWT helper
-├── migrations/        # SQL migration (golang-migrate)
-├── seeders/           # SQL seeder (dijalankan via make seeder)
-├── Makefile
+│   ├── config/
+│   ├── database/
+│   ├── dto/
+│   ├── handler/
+│   ├── middleware/
+│   ├── model/
+│   ├── observability/
+│   ├── queue/
+│   ├── router/
+│   ├── service/
+│   ├── util/
+│   └── worker/
+├── migrations/
+├── seeders/
+├── postman/
+├── docker-compose.yml
 ├── Dockerfile
-└── docker-compose.yml
+├── Makefile
+└── otel-collector-config.yaml
 ```
 
-## Menjalankan (Docker)
-Postgres **tidak** ada di `docker-compose.yml` project ini (dipisah ke compose DB khusus).
+## Persiapan
 
-1. Jalankan stack Postgres terpisah (pastikan port `5432` ter-expose ke host).
-2. Siapkan `.env` (dari `.env.example`). Untuk API yang jalan di Docker, gunakan host `host.docker.internal` dan set password Redis:
-   ```env
-   DATABASE_URL=postgres://demo:demo@host.docker.internal:5432/antrian?sslmode=disable
-   REDIS_PASSWORD=ganti-password-redis-lokal
-   ```
-3. Jalankan migration & seeder dari host (menggunakan `DATABASE_URL` di `.env`):
-   ```bash
-   make migrate-up
-   make seeder
-   ```
-4. Jalankan API + Dragonfly:
-   ```bash
-   docker compose up --build
-   ```
+Salin environment example:
 
-> `Dockerfile` tidak menyalin `.env` atau `Dockerfile` ke dalam image (lihat `.dockerignore`).
+```bash
+cp .env.example .env
+```
+
+Untuk penggunaan lokal, isi minimal variabel berikut:
+
+```env
+APP_PORT=8080
+DATABASE_URL=postgres://demo:demo@localhost:5432/antrian?sslmode=disable
+REDIS_ADDR=localhost:6379
+REDIS_PASSWORD=ganti-password-redis-lokal
+JWT_SECRET=ganti-secret-lokal
+```
+
+Variabel tambahan beserta default tersedia di `.env.example`.
+
+> PostgreSQL tidak dijalankan oleh `docker-compose.yml` proyek ini. Jalankan PostgreSQL pada port `5432` secara terpisah. Saat API dijalankan sebagai container, `DATABASE_URL` harus menggunakan host yang dapat dijangkau container, misalnya `host.docker.internal`.
+
+## Menjalankan dengan Docker
+
+1. Pastikan PostgreSQL tersedia dari container dan buat database `antrian`.
+2. Siapkan `.env` dengan `DATABASE_URL` menuju PostgreSQL host dan password Dragonfly.
+3. Jalankan migration dan seeder dari host:
+
+```bash
+make migrate-up
+make seeder
+```
+
+4. Jalankan API dan Dragonfly:
+
+```bash
+docker compose up --build
+```
+
+Endpoint dasar tersedia di:
+
+- `http://localhost:8080/`
+- `http://localhost:8080/health`
 
 ## Menjalankan lokal
-1. Siapkan Postgres (dari compose DB terpisah) & Dragonfly/Redis, copy `.env.example` ke `.env` (untuk lokal gunakan host `localhost`).
-2. Jalankan migration & seeder:
-   ```bash
-   make migrate-up
-   make seeder
-   ```
-3. Jalankan API: `make run`
 
-> `seeders/000001_roles_permissions.sql` wajib dijalankan sebelum register/login karena `users.role` mereferensikan tabel `roles`. Untuk DB yang sudah jalan, jalankan migration `000004_*` agar permission `user:manage` tersedia.
+Pastikan PostgreSQL dan Dragonfly/Redis sudah berjalan, lalu:
+
+```bash
+make migrate-up
+make seeder
+make run
+```
+
+Menjalankan `make run` akan membaca variabel `DATABASE_URL` dari `.env` dan menjalankan API pada `APP_PORT`.
 
 ## Perintah Makefile
-- `make run` - jalankan API lokal
-- `make migrate-create name=xxx` / `make migrate-up` / `make migrate-down`
-- `make seeder` - jalankan semua seeder
-- `make seeder only=2` / `make seeder range=1-2` / `make seeder from=1 to=3` / `make seeder name=users`
+
+```bash
+make run
+make db-check
+make migrate-create name=nama_migration
+make migrate-up
+make migrate-down
+make migrate-force version=10
+make seeder
+make seeder only=2
+make seeder range=1-2
+make seeder from=1 to=3
+make seeder name=users
+```
 
 ## Seeder
+
 | File | Isi |
 |---|---|
-| `000001_roles_permissions.sql` | roles (`admin`, `customer`) beserta permission untuk tiket, antrean, cart, order, invoice, role, dan user |
-| `000002_users.sql` | user demo admin & customer |
-| `000003_master_tickets.sql` | contoh master tiket |
+| `000001_roles_permissions.sql` | Role `admin` dan `customer`, permission, serta pemetaan role-permission |
+| `000002_users.sql` | Akun demo admin dan customer |
+| `000003_master_tickets.sql` | Data master tiket contoh |
 
-Kredensial demo (lokal):
+Kredensial demo:
+
 - Admin: `admin@example.com` / `password`
 - Customer: `customer@example.com` / `password`
 
-## Endpoint
-| Method | Path | Permission | Role |
-|---|---|---|---|
-| POST | /api/register | publik | semua |
-| POST | /api/login | publik | semua |
-| GET | /api/tickets | ticket:browse | customer |
-| GET | /api/tickets/:id | ticket:browse | customer |
-| POST | /api/tickets/:id/booking-token | booking:own | customer |
-| POST | /api/tickets/:id/invoices | booking:own | customer |
-| DELETE | /api/invoices/:id/cancel | booking:own | customer |
-| GET | /api/invoices | booking:own | customer |
-| GET | /api/invoices/:id | booking:own | customer |
-| GET | /api/me | booking:own | customer |
-| PATCH | /api/me | booking:own | customer |
-| DELETE | /api/me (soft delete) | booking:own | customer |
-| POST | /api/admin/tickets | ticket:manage | admin |
-| GET | /api/admin/tickets | ticket:manage | admin |
-| GET | /api/admin/tickets/:id | ticket:manage | admin |
-| PUT | /api/admin/tickets/:id | ticket:manage | admin |
-| PATCH | /api/admin/tickets/:id/status | ticket:manage | admin |
-| DELETE | /api/admin/tickets/:id (soft delete) | ticket:manage | admin |
-| POST | /api/admin/tickets/:id/next | queue:manage | admin |
-| POST | /api/admin/invoices/:id/done | queue:manage | admin |
-| GET | /api/admin/users | user:manage | admin |
-| POST | /api/admin/users | user:manage | admin |
-| GET | /api/admin/users/:id | user:manage | admin |
-| PATCH | /api/admin/users/:id | user:manage | admin |
-| DELETE | /api/admin/users/:id (soft delete) | user:manage | admin |
-| PATCH | /api/admin/users/:id/role | user:manage | admin |
+## Endpoint API
 
-Filter list tiket: `start_date`, `end_date`, `qty` (sisa minimal), `status`.
-Tiket "ready": status `active`, sisa > 0, dan hari ini (WIB) berada dalam periode.
+Authorization: kirim `Authorization: Bearer <jwt>` untuk endpoint yang dilindungi.
+
+Queue: kirim `X-Queue-Token: <access_token>` pada endpoint cart/ticket yang membutuhkan queue guard.
+
+### Root dan autentikasi
+
+| Method | Path | Akses |
+|---|---|---|
+| GET | `/` | Publik |
+| GET | `/health` | Publik |
+| POST | `/api/register` | Publik |
+| POST | `/api/login` | Publik |
+
+### User
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/api/me` | `booking:own` |
+| PATCH | `/api/me` | `booking:own` |
+| DELETE | `/api/me` | `booking:own` |
+| GET | `/api/invoices` | `order:own` |
+| GET | `/api/invoices/:id` | `order:own` |
+| GET | `/api/my/invoices` | `order:own` |
+| GET | `/api/my/invoices/:id` | `order:own` |
+
+### Waiting room dan antrean
+
+| Method | Path | Permission |
+|---|---|---|
+| POST | `/api/queue/join` | `queue:access` |
+| GET | `/api/queue/status` | `queue:access` |
+| POST | `/api/queue/heartbeat` | `queue:access` |
+| POST | `/api/queue/leave` | `queue:access` |
+| POST | `/api/queue/validate` | `queue:access` + queue guard |
+| DELETE | `/api/queue/token` | `queue:access` |
+
+### Cart dan tiket customer
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/api/tickets` | `ticket:browse` |
+| GET | `/api/tickets/:id` | `ticket:browse` |
+| POST | `/api/cart/items` | `cart:own` |
+| GET | `/api/cart` | `cart:own` |
+| DELETE | `/api/cart/items/:ticket_id` | `cart:own` |
+| DELETE | `/api/cart` | `cart:own` |
+| POST | `/api/order` | `order:own` |
+
+### Admin tiket
+
+| Method | Path | Permission |
+|---|---|---|
+| POST | `/api/admin/tickets` | `ticket:manage` |
+| GET | `/api/admin/tickets` | `ticket:manage` |
+| GET | `/api/admin/tickets/:id` | `ticket:manage` |
+| PUT | `/api/admin/tickets/:id` | `ticket:manage` |
+| PATCH | `/api/admin/tickets/:id/status` | `ticket:manage` |
+| DELETE | `/api/admin/tickets/:id` | `ticket:manage` |
+
+### Admin user dan RBAC
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/api/admin/users` | `user:manage` |
+| POST | `/api/admin/users` | `user:manage` |
+| GET | `/api/admin/users/:id` | `user:manage` |
+| PATCH | `/api/admin/users/:id` | `user:manage` |
+| DELETE | `/api/admin/users/:id` | `user:manage` |
+| PATCH | `/api/admin/users/:id/role` | `user:manage` |
+| GET | `/api/admin/roles` | `role:manage` |
+| POST | `/api/admin/roles` | `role:manage` |
+| DELETE | `/api/admin/roles/:name` | `role:manage` |
+| GET | `/api/admin/roles/:name/permissions` | `role:manage` |
+| POST | `/api/admin/role-permissions` | `role:manage` |
+| DELETE | `/api/admin/role-permissions` | `role:manage` |
+| GET | `/api/admin/permissions` | `permission:manage` |
+| POST | `/api/admin/permissions` | `permission:manage` |
+| DELETE | `/api/admin/permissions/:code` | `permission:manage` |
+
+### Admin invoice
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/api/admin/invoices` | `invoice:manage` |
+| GET | `/api/admin/invoices/:id` | `invoice:manage` |
+| PATCH | `/api/admin/invoices/:id/status` | `invoice:manage` |
+
+## Filter tiket
+
+`GET /api/tickets` mendukung:
+
+- `start_date`
+- `end_date`
+- `qty`
+- `status`
+
+Tiket hanya masuk daftar ready jika status aktif, memiliki stock tersisa, dan tanggal saat ini berada dalam periode tiket menggunakan timezone WIB.
 
 ## Contoh request
+
 ```bash
-curl -X POST localhost:8080/api/login \
+curl -X POST http://localhost:8080/api/login \
   -H "Content-Type: application/json" \
   -d '{"email":"admin@example.com","password":"password"}'
 ```
 
 ## Format response
+
 Sukses:
+
 ```json
-{"success": true, "message": "ok", "data": {}}
-```
-Error:
-```json
-{"success": false, "message": "pesan error", "errors": null}
+{"success":true,"message":"ok","data":{}}
 ```
 
-## Catatan
-- Migration adalah sumber kebenaran skema DB (bukan GORM AutoMigrate).
-- Password dibatasi 8-72 karakter/byte (batas bcrypt).
-- Dragonfly (Redis-compatible) wajib pakai password (`REDIS_PASSWORD`); docker-compose menjalankan Dragonfly dengan `--requirepass`.
-- Permission dicek via DB + cache Dragonfly/Redis (`rbac:perm:{role}`, TTL `RBAC_CACHE_TTL_SECONDS`). Saat admin set role user, cache role di-refresh async (best effort).
-- Perubahan role berlaku penuh setelah user login ulang karena JWT lama masih menyimpan role sampai expired.
-- Flow booking baru: minta token Dragonfly/Redis sekali pakai via `POST /api/tickets/:id/booking-token`, lalu `POST /api/tickets/:id/invoices` (body/header `booking_token`). Sistem langsung membuat **invoice** dan antrean diproses via Dragonfly.
-- Antrian per session tiket: maksimal `QUEUE_MAX_WAITING` invoice `waiting` aktif (default 10). Jika penuh, invoice masuk `waiting_list` dan otomatis dipromosikan saat ada slot (cancel/expire/call next).
-- User bisa melihat `/api/invoices` beserta detail invoice dan detail item; status disimpan pada invoice tetapi tidak disertakan pada payload detail.
-- Invoice yang sudah dipanggil (`called`) punya TTL `QUEUE_CALL_TTL_MINUTES` menit (default 5); jika lewat TTL otomatis jadi `expired`, stok dikembalikan aman (tidak bisa melebihi qty), dan waiting list dipromosikan.
-- Anti double-book/minus stok: token di-consume atomik, row tiket di-lock saat booking, update stok pakai guard `remaining > 0` / `LEAST(..., qty)`, transisi status bersyarat + transaksi DB, dan constraint DB (`remaining >=0 <=qty`, unique active invoice per user/ticket).
-- Ticketing admin: CRUD penuh (`POST/GET/PUT/PATCH/DELETE`), delete ticket bersifat soft delete.
-- User: admin CRUD + role, user bisa `/api/me` (update) dan delete akun bersifat soft delete (login ditolak setelah soft delete).
-- Tabel `bookings` sudah dihapus total dari skema dan migrasi (`000007_drop_bookings_legacy`); `invoices` adalah satu-satunya sumber antrean & pembayaran.
-- Logging: semua aktivitas (HTTP request, auth, CRUD, invoice/queue, worker, error) ditulis JSON ke file baru per hari `logs/antrian-YYYY-MM-DD.log` (WIB) + stdout. Konfigurasi: `LOG_ENABLED`, `LOG_DIR`, `LOG_PREFIX`, `LOG_TO_STDOUT`, `LOG_TIMEZONE`. Password/JWT tidak pernah dicatat.
-- OpenTelemetry: aktifkan `OTEL_ENABLED=true` untuk ekspor **traces + logs** via OTLP gRPC (`OTEL_EXPORTER_OTLP_ENDPOINT`, default `localhost:4317`, `OTEL_EXPORTER_OTLP_INSECURE=true`). `trace_id`/`span_id` ikut tercatat di file log. Collector opsional: `docker compose --profile otel up` dengan `otel-collector-config.yaml`.
-- Untuk demo lokal saja; belum ada rate limit, Swagger, dan integration test penuh.
+Error:
+
+```json
+{"success":false,"message":"pesan error","errors":null}
+```
+
+## Konfigurasi penting
+
+| Variabel | Default | Fungsi |
+|---|---:|---|
+| `APP_PORT` | `8080` | Port API |
+| `DATABASE_URL` | wajib | Koneksi PostgreSQL |
+| `REDIS_ADDR` | wajib | Address Dragonfly/Redis |
+| `REDIS_PASSWORD` | wajib | Password Dragonfly/Redis |
+| `JWT_SECRET` | wajib | Secret signing JWT |
+| `QUEUE_MAX_ACTIVE` | `100` | Batas global user aktif dalam waiting room |
+| `QUEUE_LEASE_SECONDS` | `60` | Masa lease queue session |
+| `QUEUE_ESTIMATE_SECONDS_PER_USER` | `300` | Estimasi waktu tunggu per user |
+| `CART_TTL_MINUTES` | `10` | Masa reservation cart |
+| `WORKER_INTERVAL_SECONDS` | `2` | Interval worker antrean |
+| `CART_EXPIRY_INTERVAL_SECONDS` | `5` | Interval pembatalan cart expired |
+| `RBAC_CACHE_TTL_SECONDS` | `300` | TTL cache permission role |
+| `LOG_ENABLED` | `true` | Aktifkan logging file |
+| `LOG_DIR` | `./logs` | Direktori log |
+| `LOG_TO_STDOUT` | `true` | Kirim log ke stdout |
+| `LOG_TIMEZONE` | `Asia/Jakarta` | Nama file dan tanggal log |
+| `OTEL_ENABLED` | `false` | Aktifkan OpenTelemetry |
+
+## Catatan operasional
+
+- Migration adalah sumber kebenaran skema database.
+- Jalankan seeder `000001_roles_permissions.sql` sebelum register/login.
+- Password dibatasi 8 sampai 72 byte karena batas bcrypt.
+- Soft delete digunakan untuk user dan tiket.
+- Cart reservasi mengurangi atau mengontrol stok melalui worker dan operasi antrean Redis.
+- Perubahan role dapat memerlukan login ulang karena JWT menyimpan role.
+- Log ditulis ke `logs/antrian-YYYY-MM-DD.log` dan mendukung OTLP logs/traces bila `OTEL_ENABLED=true`.
+- Koleksi Postman tersedia pada direktori `postman/`.
+- Untuk collector OpenTelemetry: `docker compose --profile otel up`.
